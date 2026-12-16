@@ -49,18 +49,21 @@ describe('UI template styling', () => {
   it('toggles custom styling correctly', () => {
     const attr = getNgAttrStyle('<div class="bngApp"');
     const expr = attr.slice(3, -3);
-    const evaluate = (isMinimized, useCustomStyles) =>
-      new Function('isMinimized', 'useCustomStyles', `return ${expr};`)(isMinimized, useCustomStyles);
+    const evaluate = (isMinimized, isCompact, useCustomStyles) =>
+      new Function('isMinimized', 'isCompact', 'useCustomStyles', `return ${expr};`)(isMinimized, isCompact, useCustomStyles);
 
-    const defaultExpanded = evaluate(false, false);
-    const defaultMinimized = evaluate(true, false);
-    const customExpanded = evaluate(false, true);
+    const defaultExpanded = evaluate(false, false, false);
+    const defaultCompact = evaluate(false, true, false);
+    const defaultMinimized = evaluate(true, false, false);
+    const customExpanded = evaluate(false, false, true);
 
     assert.ok(defaultExpanded.includes('width:100%'));
     assert.ok(defaultExpanded.includes('height:100%'));
     assert.ok(defaultExpanded.includes('overflow:auto;'));
     assert.ok(defaultExpanded.includes('position:relative;'));
     assert.ok(!defaultExpanded.includes('background-color:rgba(10,15,20,0.75);'));
+    assert.ok(defaultCompact.includes('height:auto;'));
+    assert.ok(defaultCompact.includes('overflow:visible;'));
     assert.ok(defaultMinimized.includes('height:auto;'));
     assert.ok(defaultMinimized.includes('overflow:hidden;'));
     assert.ok(customExpanded.includes('background-color:rgba(10,15,20,0.75);'));
@@ -1084,6 +1087,49 @@ describe('UI template styling', () => {
     assert.ok(!html.includes('{{ co2Class }}'));
   });
 
+  it('offers independent compact visibility and animated fuel or battery gauge', () => {
+    assert.ok(html.includes('ng-click="toggleCompactMode($event)"'));
+    assert.ok(html.includes('ng-click="setVisibilityProfile(\'full\')"'));
+    assert.ok(html.includes('ng-click="setVisibilityProfile(\'compact\')"'));
+    assert.ok(html.includes('ng-if="visible.fuelGauge"'));
+    assert.ok(html.includes('ng-model="settingsVisible.fuelGauge"'));
+    assert.ok(html.includes('ng-if="fuelGaugeIsElectric"'));
+    assert.ok(html.includes('ng-attr-d="{{ fuelGaugeLiquidPath }}"'));
+    assert.ok(html.includes('ng-attr-width="{{ fuelGaugeBatteryWidth }}"'));
+    assert.ok(html.includes('viewBox="0 0 100 40" preserveAspectRatio="none"'));
+    assert.ok(html.includes('okFeFuelWaveDrift'));
+    assert.ok(html.includes('prefers-reduced-motion: reduce'));
+  });
+
+  it('calculates clamped liquid and battery gauge levels', () => {
+    const modulePath = '../okFuelEconomy/ui/modules/apps/okFuelEconomy/app.js';
+    const previousAngular = global.angular;
+    global.angular = { module: () => ({ directive: () => {} }) };
+    delete require.cache[require.resolve(modulePath)];
+    try {
+      const calculate = require(modulePath).calculateFuelGaugeState;
+      const moving = calculate(75, 100, 4, 1200);
+      assert.strictEqual(moving.available, true);
+      assert.strictEqual(moving.percent, 75);
+      assert.strictEqual(moving.percentText, '75%');
+      assert.strictEqual(moving.batteryWidth, 51);
+      assert.ok(moving.liquidPath.startsWith('M 13 31 L 13 '));
+      assert.ok(moving.surfacePath.startsWith('M 13 '));
+      assert.ok(!moving.liquidPath.includes('NaN'));
+
+      const overfilled = calculate(150, 100, 0, 0);
+      assert.strictEqual(overfilled.percent, 100);
+      assert.strictEqual(overfilled.levelClass, 'normal');
+      const unavailable = calculate(10, 0, 0, 0);
+      assert.strictEqual(unavailable.available, false);
+      assert.strictEqual(unavailable.percentText, '--');
+    } finally {
+      delete require.cache[require.resolve(modulePath)];
+      if (typeof previousAngular === 'undefined') delete global.angular;
+      else global.angular = previousAngular;
+    }
+  });
+
   it('allows toggling visibility of heading and subfields', () => {
     assert.ok(html.includes('ng-if="visible.distanceMeasured || visible.distanceEcu"'));
     assert.ok(html.includes('ng-if="visible.fuelUsed || visible.fuelLeft || visible.fuelCap"'));
@@ -1100,7 +1146,7 @@ describe('UI template styling', () => {
     assert.ok(html.includes('ng-if="visible.tripFuelUsed"'));
     assert.ok(html.includes('ng-if="visible.tripAvgCost"'));
     assert.ok(html.includes('ng-if="visible.tripTotalCost"'));
-    const toggles = ['visible.heading','visible.distanceMeasured','visible.distanceEcu','visible.fuelUsed','visible.fuelLeft','visible.fuelCap','visible.avgL100km','visible.avgKmL','visible.avgCO2','visible.avgGraph','visible.avgKmLGraph','visible.instantLph','visible.instantL100km','visible.instantKmL','visible.instantCO2','visible.instantGraph','visible.instantKmLGraph','visible.tripAvgL100km','visible.tripAvgKmL','visible.tripAvgCO2','visible.tripTotalCO2','visible.tripTotalNOx','visible.tripGraph','visible.tripKmLGraph','visible.costPrice','visible.avgCost','visible.totalCost','visible.tripFuelUsed','visible.tripAvgCost','visible.tripTotalCost'];
+    const toggles = ['settingsVisible.heading','settingsVisible.distanceMeasured','settingsVisible.distanceEcu','settingsVisible.fuelUsed','settingsVisible.fuelLeft','settingsVisible.fuelCap','settingsVisible.fuelGauge','settingsVisible.avgL100km','settingsVisible.avgKmL','settingsVisible.avgCO2','settingsVisible.avgGraph','settingsVisible.avgKmLGraph','settingsVisible.instantLph','settingsVisible.instantL100km','settingsVisible.instantKmL','settingsVisible.instantCO2','settingsVisible.instantGraph','settingsVisible.instantKmLGraph','settingsVisible.tripAvgL100km','settingsVisible.tripAvgKmL','settingsVisible.tripAvgCO2','settingsVisible.tripTotalCO2','settingsVisible.tripTotalNOx','settingsVisible.tripGraph','settingsVisible.tripKmLGraph','settingsVisible.costPrice','settingsVisible.avgCost','settingsVisible.totalCost','settingsVisible.tripFuelUsed','settingsVisible.tripAvgCost','settingsVisible.tripTotalCost'];
     toggles.forEach(t => {
       assert.ok(html.includes(`ng-model="${t}"`), `missing toggle ${t}`);
     });
@@ -1200,10 +1246,19 @@ describe('controller integration', () => {
     assert.ok(winHandlers.get('pageshow').length > 0);
     assert.ok(winHandlers.get('focus').length > 0);
 
+    first.scope.toggleCompactMode();
+    assert.strictEqual(first.scope.displayMode, 'compact');
+    assert.strictEqual(first.scope.isCompact, true);
+    assert.strictEqual(first.scope.visible.fuelGauge, true);
+    assert.strictEqual(store.okFuelEconomyDisplayMode, 'compact');
+
     first.scope.minimize({ stopPropagation() {} });
     assert.strictEqual(first.scope.isMinimized, true);
+    assert.strictEqual(first.scope.displayMode, 'minimized');
     assert.strictEqual(store.okFuelEconomyMinimized, 'true');
+    assert.strictEqual(store.okFuelEconomyLastExpandedMode, 'compact');
     assert.strictEqual(minimizeCache.minimized, true);
+    assert.strictEqual(minimizeCache.lastExpandedMode, 'compact');
 
     first.scope.isMinimized = false;
     docHandlers.get('visibilitychange').forEach(handler => handler());
@@ -1216,11 +1271,20 @@ describe('controller integration', () => {
 
     const second = loadController();
     assert.strictEqual(second.scope.isMinimized, true);
+    assert.strictEqual(second.scope.displayMode, 'minimized');
+    assert.strictEqual(second.scope.settingsVisibilityProfile, 'compact');
 
     second.scope.restoreFromMinimize();
     assert.strictEqual(second.scope.isMinimized, false);
+    assert.strictEqual(second.scope.displayMode, 'compact');
+    assert.strictEqual(second.scope.isCompact, true);
+    assert.strictEqual(second.scope.visible.fuelGauge, true);
     assert.strictEqual(store.okFuelEconomyMinimized, 'false');
     assert.strictEqual(minimizeCache.minimized, false);
+
+    second.scope.toggleCompactMode();
+    assert.strictEqual(second.scope.displayMode, 'full');
+    assert.strictEqual(second.scope.isCompact, false);
 
     docHandlers.get('visibilitychange').forEach(handler => handler());
     winHandlers.get('pageshow').forEach(handler => handler());
@@ -1240,6 +1304,122 @@ describe('controller integration', () => {
     delete global.localStorage;
     delete global.performance;
   });
+
+  it('updates the animated gauge from fuel level and acceleration', () => {
+    let directiveDef;
+    global.angular = { module: () => ({ directive: (name, arr) => { directiveDef = arr[0](); } }) };
+    global.StreamsManager = { add: () => {}, remove: () => {} };
+    global.UiUnits = { buildString: () => '' };
+    global.bngApi = { engineLua: () => '' };
+    const store = {};
+    global.localStorage = {
+      getItem: key => (key in store ? store[key] : null),
+      setItem: (key, value) => { store[key] = value; }
+    };
+    let now = 0;
+    global.performance = { now: () => now };
+    delete global.window;
+
+    const modulePath = '../okFuelEconomy/ui/modules/apps/okFuelEconomy/app.js';
+    delete require.cache[require.resolve(modulePath)];
+    require(modulePath);
+    const controllerFn = directiveDef.controller[directiveDef.controller.length - 1];
+    const handlers = {};
+    const scope = {
+      $on: (name, handler) => { handlers[name] = handler; },
+      $evalAsync: fn => fn()
+    };
+    controllerFn({ debug: () => {} }, scope);
+
+    const streams = {
+      engineInfo: Array(15).fill(0),
+      electrics: {
+        wheelspeed: 0,
+        airspeed: 0,
+        throttle_input: 0,
+        rpmTacho: 0,
+        engineRunning: false,
+        trip: 0
+      }
+    };
+    streams.engineInfo[11] = 60;
+    streams.engineInfo[12] = 80;
+    now = 1000;
+    handlers.streamsUpdate(null, streams);
+    assert.strictEqual(scope.fuelGaugeIsElectric, false);
+    assert.strictEqual(scope.fuelGaugePercent, 75);
+    const steadyLiquidPath = scope.fuelGaugeLiquidPath;
+
+    now = 1500;
+    streams.electrics.wheelspeed = 10;
+    streams.engineInfo[11] = 56;
+    handlers.streamsUpdate(null, streams);
+    assert.strictEqual(scope.fuelGaugePercent, 70);
+    assert.notStrictEqual(scope.fuelGaugeLiquidPath, steadyLiquidPath);
+
+    scope.setUnit('electric');
+    now = 2000;
+    streams.electrics.wheelspeed = 12;
+    streams.engineInfo[11] = 40;
+    handlers.streamsUpdate(null, streams);
+    assert.strictEqual(scope.fuelGaugeIsElectric, true);
+    assert.strictEqual(scope.fuelGaugePercent, 50);
+    assert.strictEqual(scope.fuelGaugePercentText, '50%');
+
+    if (handlers.$destroy) handlers.$destroy();
+    delete require.cache[require.resolve(modulePath)];
+    delete global.angular;
+    delete global.StreamsManager;
+    delete global.UiUnits;
+    delete global.bngApi;
+    delete global.localStorage;
+    delete global.performance;
+  });
+
+  it('migrates the legacy minimized preference', () => {
+    let directiveDef;
+    global.angular = { module: () => ({ directive: (name, arr) => { directiveDef = arr[0](); } }) };
+    global.StreamsManager = { add: () => {}, remove: () => {} };
+    global.UiUnits = { buildString: () => '' };
+    global.bngApi = { engineLua: () => '' };
+    const store = { okFuelEconomyMinimized: 'true' };
+    global.localStorage = {
+      getItem: key => (key in store ? store[key] : null),
+      setItem: (key, value) => { store[key] = value; }
+    };
+    global.performance = { now: () => 0 };
+    delete global.window;
+    delete global.document;
+
+    const modulePath = '../okFuelEconomy/ui/modules/apps/okFuelEconomy/app.js';
+    delete require.cache[require.resolve(modulePath)];
+    require(modulePath);
+    const controllerFn = directiveDef.controller[directiveDef.controller.length - 1];
+    const destroyHandlers = [];
+    const scope = {
+      $on: (name, handler) => { if (name === '$destroy') destroyHandlers.push(handler); },
+      $evalAsync: fn => fn()
+    };
+    controllerFn({ debug: () => {} }, scope);
+
+    assert.strictEqual(scope.displayMode, 'minimized');
+    assert.strictEqual(scope.isMinimized, true);
+    assert.strictEqual(scope.isCompact, false);
+    assert.strictEqual(scope.visible.heading, true);
+    scope.restoreFromMinimize();
+    assert.strictEqual(scope.displayMode, 'full');
+    assert.strictEqual(store.okFuelEconomyMinimized, 'false');
+
+    destroyHandlers.forEach(handler => handler());
+    delete require.cache[require.resolve(modulePath)];
+    delete global.angular;
+    delete global.StreamsManager;
+    delete global.UiUnits;
+    delete global.bngApi;
+    delete global.localStorage;
+    delete global.performance;
+  });
+
   it('updates heading pause flag from stream', () => {
     let directiveDef;
     global.angular = { module: () => ({ directive: (name, arr) => { directiveDef = arr[0](); } }) };
@@ -3017,5 +3197,51 @@ describe('controller integration', () => {
     assert.equal($scope2.visible.tripTotalCO2, false);
     assert.equal($scope2.visible.tripTotalNOx, false);
     assert.equal($scope2.visible.fuelUsed, true);
+  });
+
+  it('keeps full and compact visibility profiles independent', () => {
+    let directiveDef;
+    global.angular = { module: () => ({ directive: (name, arr) => { directiveDef = arr[0](); } }) };
+    global.StreamsManager = { add: () => {}, remove: () => {} };
+    global.UiUnits = { buildString: () => '' };
+    global.bngApi = { engineLua: () => '' };
+    const store = {};
+    global.localStorage = {
+      getItem: key => (key in store ? store[key] : null),
+      setItem: (key, value) => { store[key] = value; }
+    };
+    global.performance = { now: () => 0 };
+
+    const modulePath = '../okFuelEconomy/ui/modules/apps/okFuelEconomy/app.js';
+    delete require.cache[require.resolve(modulePath)];
+    require(modulePath);
+    const controllerFn = directiveDef.controller[directiveDef.controller.length - 1];
+    const first = { $on: () => {}, $evalAsync: fn => fn() };
+    controllerFn({ debug: () => {} }, first);
+
+    first.settingsVisible.heading = false;
+    first.saveSettings();
+    first.setVisibilityProfile('compact');
+    first.settingsVisible.heading = true;
+    first.settingsVisible.fuelGauge = false;
+    first.saveSettings();
+
+    assert.strictEqual(JSON.parse(store.okFuelEconomyVisible).heading, false);
+    assert.strictEqual(JSON.parse(store.okFuelEconomyVisible).fuelGauge, false);
+    assert.strictEqual(JSON.parse(store.okFuelEconomyCompactVisible).heading, true);
+    assert.strictEqual(JSON.parse(store.okFuelEconomyCompactVisible).fuelGauge, false);
+
+    const second = { $on: () => {}, $evalAsync: fn => fn() };
+    controllerFn({ debug: () => {} }, second);
+    assert.strictEqual(second.visible.heading, false);
+    assert.strictEqual(second.compactVisible.heading, true);
+    assert.strictEqual(second.compactVisible.fuelGauge, false);
+
+    second.toggleCompactMode();
+    assert.strictEqual(second.visible.heading, true);
+    assert.strictEqual(second.visible.fuelGauge, false);
+    second.setVisibilityProfile('full');
+    assert.strictEqual(second.settingsVisible.heading, false);
+    assert.strictEqual(second.visible.heading, true);
   });
 });

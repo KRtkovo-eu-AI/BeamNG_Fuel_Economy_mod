@@ -1,6 +1,19 @@
 <div class="bngApp"
-     ng-attr-style="{{ 'width:100%; position:relative; ' + (isMinimized ? 'height:auto; overflow:hidden; ' : 'height:100%; overflow:auto; ') + (useCustomStyles ? ' padding:4px; border-radius:10px; background-color:rgba(10,15,20,0.75); background-image:linear-gradient(rgba(0,200,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(0,200,255,0.05) 1px, transparent 1px); background-size:16px 16px,16px 16px; color:#aeeaff; font-family: Segoe UI, Tahoma, Geneva, Verdana, sans-serif; letter-spacing:0.3px; box-shadow: inset 0 0 10px rgba(0,200,255,0.25);' : '') }}"
+     ng-class="{ 'okfe-compact-mode': isCompact }"
+     ng-attr-style="{{ 'width:100%; position:relative; ' + (isMinimized ? 'height:auto; overflow:hidden; ' : (isCompact ? 'height:auto; overflow:visible; ' : 'height:100%; overflow:auto; ')) + (useCustomStyles ? ' padding:4px; border-radius:10px; background-color:rgba(10,15,20,0.75); background-image:linear-gradient(rgba(0,200,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(0,200,255,0.05) 1px, transparent 1px); background-size:16px 16px,16px 16px; color:#aeeaff; font-family: Segoe UI, Tahoma, Geneva, Verdana, sans-serif; letter-spacing:0.3px; box-shadow: inset 0 0 10px rgba(0,200,255,0.25);' : '') }}"
      layout="column">
+  <style>
+    @keyframes okFeFuelWaveDrift { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -14; } }
+    @keyframes okFeFuelGlow { 0%, 100% { opacity: 0.4; } 50% { opacity: 0.9; } }
+    .okfe-fuel-liquid { transition: d 0.35s ease, fill 0.35s ease; }
+    .okfe-fuel-wave { stroke-dasharray: 4 3; animation: okFeFuelWaveDrift 1.7s linear infinite; }
+    .okfe-battery-fill { transition: width 0.45s ease, fill 0.35s ease; }
+    .okfe-battery-edge { animation: okFeFuelGlow 1.8s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .okfe-fuel-wave, .okfe-battery-edge { animation: none !important; }
+      .okfe-fuel-liquid, .okfe-battery-fill { transition: none !important; }
+    }
+  </style>
   <div ng-if="isMinimized"
        ng-click="restoreFromMinimize()"
        ng-attr-style="{{ 'cursor:pointer; display:inline-flex; align-items:center; justify-content:center; margin:4px 0 6px; padding:3px 8px; border-radius:6px; border:1px solid; font-weight:600; font-size:0.75em; letter-spacing:0.2px; text-align:center; line-height:1.2; min-width:0;' + (useCustomStyles ? ' color:#aeeaff; border-color:#5fdcff; background:rgba(0,200,255,0.08); text-shadow:0 0 4px rgba(0,255,255,0.45); box-shadow:0 0 6px rgba(0,200,255,0.18);' : ' color:#fff; border-color:#666; background:rgba(0,0,0,0.45);') }}">
@@ -36,6 +49,63 @@
         <span ng-if="visible.fuelLeft">Left: {{ fuelLeft }}</span>
         <span ng-if="visible.fuelLeft && visible.fuelCap"> | </span>
         <span ng-if="visible.fuelCap">Capacity: {{ fuelCap }}</span>
+      </td>
+    </tr>
+
+    <tr id="row-fuelGauge" ng-if="visible.fuelGauge">
+      <td ng-attr-style="{{ useCustomStyles ? 'padding:3px 2px; color:#69e0ff; font-weight:500; text-shadow:0 0 3px rgba(0,255,255,0.4); border-bottom:1px solid rgba(0,180,255,0.10);' : '' }}">
+        Fuel level:
+      </td>
+      <td ng-attr-style="{{ useCustomStyles ? 'padding:3px 2px; border-bottom:1px solid rgba(0,180,255,0.10);' : '' }}">
+        <svg viewBox="0 0 100 40" preserveAspectRatio="none"
+             role="img"
+             ng-attr-aria-label="{{ 'Fuel or battery level: ' + fuelGaugePercentText }}"
+             ng-attr-style="{{ 'display:block; width:100%; height:40px; overflow:visible;' + (useCustomStyles ? ' filter:drop-shadow(0 0 3px rgba(0,200,255,0.18));' : '') }}">
+          <defs>
+            <linearGradient ng-attr-id="{{ fuelGaugeLiquidGradientId }}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" ng-attr-stop-color="{{ fuelGaugeSecondaryColor }}" stop-opacity="0.96"></stop>
+              <stop offset="100%" ng-attr-stop-color="{{ fuelGaugePrimaryColor }}" stop-opacity="0.88"></stop>
+            </linearGradient>
+            <linearGradient ng-attr-id="{{ fuelGaugeBatteryGradientId }}" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" ng-attr-stop-color="{{ fuelGaugePrimaryColor }}"></stop>
+              <stop offset="100%" ng-attr-stop-color="{{ fuelGaugeSecondaryColor }}"></stop>
+            </linearGradient>
+          </defs>
+
+          <g ng-if="fuelGaugeIsElectric">
+            <rect x="8" y="7" width="78" height="26" rx="5" fill="#101923"
+                  ng-attr-stroke="{{ useCustomStyles ? '#75e8f6' : 'currentColor' }}" stroke-width="1.4"></rect>
+            <rect x="12" y="11" width="70" height="18" rx="3" fill="#071018" opacity="0.85"></rect>
+            <rect class="okfe-battery-fill" x="13" y="12" ng-attr-width="{{ fuelGaugeBatteryWidth }}" height="16" rx="2"
+                  ng-attr-fill="{{ 'url(#' + fuelGaugeBatteryGradientId + ')' }}"></rect>
+            <rect class="okfe-battery-edge" ng-if="fuelGaugeAvailable && fuelGaugeBatteryWidth > 0"
+                  ng-attr-x="{{ 12 + fuelGaugeBatteryWidth }}" y="12" width="2" height="16" rx="1"
+                  ng-attr-fill="{{ fuelGaugeSecondaryColor }}"></rect>
+            <rect x="87" y="14" width="5" height="12" rx="2" fill="#7b929d"
+                  ng-attr-stroke="{{ useCustomStyles ? '#a8f5ff' : 'currentColor' }}" stroke-width="0.7"></rect>
+            <path d="M15 12 H79" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1"></path>
+            <text x="50" y="24.5" text-anchor="middle" class="okfe-fuel-gauge-value"
+                  fill="#f3fcff" style="font-size:10px;font-weight:700;paint-order:stroke;stroke:#101923;stroke-width:1.8px;stroke-linejoin:round;">{{ fuelGaugePercentText }}</text>
+          </g>
+
+          <g ng-if="!fuelGaugeIsElectric">
+            <path d="M18 9 V5 H34 V9 H82 Q90 9 90 17 V25 Q90 33 82 33 H18 Q10 33 10 25 V17 Q10 9 18 9 Z"
+                  fill="#101923" ng-attr-stroke="{{ useCustomStyles ? '#75e8f6' : 'currentColor' }}" stroke-width="1.4"></path>
+            <path d="M13 25 V17 Q13 12 18 12 H82 Q87 12 87 17 V25 Q87 30 82 30 H18 Q13 30 13 25 Z"
+                  fill="#071018" opacity="0.9"></path>
+            <path class="okfe-fuel-liquid" ng-if="fuelGaugeAvailable"
+                  ng-attr-d="{{ fuelGaugeLiquidPath }}"
+                  ng-attr-fill="{{ 'url(#' + fuelGaugeLiquidGradientId + ')' }}"></path>
+            <path class="okfe-fuel-wave" ng-if="fuelGaugeAvailable"
+                  ng-attr-d="{{ fuelGaugeSurfacePath }}" fill="none"
+                  ng-attr-stroke="{{ fuelGaugeSecondaryColor }}" stroke-width="1.25" stroke-linecap="round"></path>
+            <path d="M18 9 V5 H34 V9 H82 Q90 9 90 17 V25 Q90 33 82 33 H18 Q10 33 10 25 V17 Q10 9 18 9 Z"
+                  fill="none" ng-attr-stroke="{{ useCustomStyles ? '#75e8f6' : 'currentColor' }}" stroke-width="1.4"></path>
+            <path d="M19 5 H33" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1"></path>
+            <text x="50" y="24.5" text-anchor="middle" class="okfe-fuel-gauge-value"
+                  fill="#f3fcff" style="font-size:10px;font-weight:700;paint-order:stroke;stroke:#101923;stroke-width:1.8px;stroke-linejoin:round;">{{ fuelGaugePercentText }}</text>
+          </g>
+        </svg>
       </td>
     </tr>
 
@@ -699,6 +769,13 @@
 
   <!-- Minimize icon -->
   <span class="material-icons"
+        ng-click="toggleCompactMode($event)"
+        ng-attr-title="{{ isCompact ? 'Switch to full view' : 'Switch to compact view' }}"
+        ng-attr-style="{{ 'position:absolute; top:2px; right:26px; cursor:pointer; font-size:18px;' + (useCustomStyles ? ' color:#5fdcff; text-shadow:0 0 5px rgba(0,255,255,0.6);' : '') }}"
+        ng-if="!isMinimized">
+    {{ isCompact ? 'unfold_more' : 'unfold_less' }}
+  </span>
+  <span class="material-icons"
         ng-click="minimize($event)"
         ng-attr-style="{{ 'position:absolute; top:2px; right:4px; cursor:pointer; font-size:18px;' + (useCustomStyles ? ' color:#5fdcff; text-shadow:0 0 5px rgba(0,255,255,0.6);' : '') }}"
         ng-if="!isMinimized">
@@ -767,18 +844,27 @@
     <div class="setting-item" style="display:flex; align-items:center; margin-bottom:4px;">
       <div>
         <label>
-          <input type="checkbox" ng-model="visible.webEndpoint"> Enable localhost endpoint
+          <input type="checkbox" ng-model="webEndpointEnabled"> Enable localhost endpoint
           <span class="material-icons" ng-attr-style="{{ 'font-size:16px; margin-left:4px; vertical-align:middle; color:' + (webEndpointRunning ? '#00c853' : '#f44336') }}">{{ webEndpointRunning ? 'play_arrow' : 'stop' }}</span>
           <span ng-if="webEndpointRunning" ng-attr-style="{{ 'margin-left:4px; vertical-align:middle; font-size: 11px; font-style: italic;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">port {{ webEndpointPort }}</span>
         </label>
       </div>
     </div>
     <br>
+    <div class="setting-item" style="display:flex; align-items:center; gap:4px; margin-bottom:8px;">
+      <strong style="margin-right:4px;">Visibility profile:</strong>
+      <button id="fullVisibilityProfile" type="button" ng-click="setVisibilityProfile('full')"
+              ng-attr-aria-pressed="{{ settingsVisibilityProfile === 'full' }}"
+              ng-attr-style="{{ 'padding:2px 6px; cursor:pointer;' + (settingsVisibilityProfile === 'full' ? (useCustomStyles ? ' color:#aeeaff; background:rgba(0,200,255,0.22); border:1px solid #5fdcff;' : ' color:#ff7722; border:1px solid #ff7722;') : (useCustomStyles ? ' color:#aeeaff; background:rgba(0,200,255,0.08); border:1px solid rgba(95,220,255,0.45);' : ' color:#fff; background:#333; border:1px solid #777;')) }}">Full</button>
+      <button id="compactVisibilityProfile" type="button" ng-click="setVisibilityProfile('compact')"
+              ng-attr-aria-pressed="{{ settingsVisibilityProfile === 'compact' }}"
+              ng-attr-style="{{ 'padding:2px 6px; cursor:pointer;' + (settingsVisibilityProfile === 'compact' ? (useCustomStyles ? ' color:#aeeaff; background:rgba(0,200,255,0.22); border:1px solid #5fdcff;' : ' color:#ff7722; border:1px solid #ff7722;') : (useCustomStyles ? ' color:#aeeaff; background:rgba(0,200,255,0.08); border:1px solid rgba(95,220,255,0.45);' : ' color:#fff; background:#333; border:1px solid #777;')) }}">Compact</button>
+    </div>
     <button id="settingsSaveButton" ng-click="saveSettings()"
             ng-attr-style="{{ 'margin-top:4px; font-size:0.8em; padding:2px 6px; cursor:pointer;' + (useCustomStyles ? ' color:#aeeaff; background:rgba(0,200,255,0.15); border:1px solid #5fdcff;' : 'color: #ff7722; border: 1px solid #ff7722;') }}">
       <span class="material-icons" ng-attr-style="{{ 'font-size:inherit; vertical-align:middle; margin-right:2px;' + (useCustomStyles ? '' : '') }}">save</span>Save
     </button><br><br>
-    <label><input type="checkbox" ng-model="visible.heading"> Heading</label><br>
+    <label><input type="checkbox" ng-model="settingsVisible.heading"> Heading</label><br>
     <div id="settingsList">
       <div class="setting-item" data-row="row-distance" style="display:flex; align-items:center; margin-bottom:4px;">
         <span class="material-icons move-up" ng-click="moveRow($event,-1)"
@@ -786,8 +872,8 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.distanceMeasured"> Distance measured</label><br>
-          <label><input type="checkbox" ng-model="visible.distanceEcu"> Distance from ECU</label>
+          <label><input type="checkbox" ng-model="settingsVisible.distanceMeasured"> Distance measured</label><br>
+          <label><input type="checkbox" ng-model="settingsVisible.distanceEcu"> Distance from ECU</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-fuel" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -796,9 +882,18 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.fuelUsed"> Fuel used</label><br>
-          <label><input type="checkbox" ng-model="visible.fuelLeft"> Fuel left</label><br>
-          <label><input type="checkbox" ng-model="visible.fuelCap"> Fuel capacity</label>
+          <label><input type="checkbox" ng-model="settingsVisible.fuelUsed"> Fuel used</label><br>
+          <label><input type="checkbox" ng-model="settingsVisible.fuelLeft"> Fuel left</label><br>
+          <label><input type="checkbox" ng-model="settingsVisible.fuelCap"> Fuel capacity</label>
+        </div>
+      </div>
+      <div class="setting-item" data-row="row-fuelGauge" style="display:flex; align-items:center; margin-bottom:4px;">
+        <span class="material-icons move-up" ng-click="moveRow($event,-1)"
+              ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:2px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_less</span>
+        <span class="material-icons move-down" ng-click="moveRow($event,1)"
+              ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
+        <div>
+          <label><input type="checkbox" ng-model="settingsVisible.fuelGauge"> Animated fuel / battery level</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-fuelType" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -807,7 +902,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.fuelType"> Fuel type</label>
+          <label><input type="checkbox" ng-model="settingsVisible.fuelType"> Fuel type</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-costPrice" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -816,7 +911,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.costPrice"> Fuel price</label>
+          <label><input type="checkbox" ng-model="settingsVisible.costPrice"> Fuel price</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-totalCost" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -825,7 +920,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.totalCost"> Total fuel cost</label>
+          <label><input type="checkbox" ng-model="settingsVisible.totalCost"> Total fuel cost</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-instantConsumption" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -834,9 +929,9 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.instantLph"> Instant {{ unitFlowUnit }}</label><br>
-          <label><input type="checkbox" ng-model="visible.instantL100km"> Instant {{ unitConsumptionUnit }}</label><br>
-          <label><input type="checkbox" ng-model="visible.instantKmL"> Instant {{ unitEfficiencyUnit }}</label>
+          <label><input type="checkbox" ng-model="settingsVisible.instantLph"> Instant {{ unitFlowUnit }}</label><br>
+          <label><input type="checkbox" ng-model="settingsVisible.instantL100km"> Instant {{ unitConsumptionUnit }}</label><br>
+          <label><input type="checkbox" ng-model="settingsVisible.instantKmL"> Instant {{ unitEfficiencyUnit }}</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-instantGraph" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -845,7 +940,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.instantGraph"> Instant history</label>
+          <label><input type="checkbox" ng-model="settingsVisible.instantGraph"> Instant history</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-instantKmLGraph" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -854,7 +949,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.instantKmLGraph"> Instant {{ unitEfficiencyUnit }} history</label>
+          <label><input type="checkbox" ng-model="settingsVisible.instantKmLGraph"> Instant {{ unitEfficiencyUnit }} history</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-instantCO2" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -863,7 +958,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.instantCO2"> Instant CO₂ emissions</label>
+          <label><input type="checkbox" ng-model="settingsVisible.instantCO2"> Instant CO₂ emissions</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-averageConsumption" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -872,8 +967,8 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.avgL100km"> Average {{ unitConsumptionUnit }}</label><br>
-          <label><input type="checkbox" ng-model="visible.avgKmL"> Average {{ unitEfficiencyUnit }}</label>
+          <label><input type="checkbox" ng-model="settingsVisible.avgL100km"> Average {{ unitConsumptionUnit }}</label><br>
+          <label><input type="checkbox" ng-model="settingsVisible.avgKmL"> Average {{ unitEfficiencyUnit }}</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-averageGraph" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -882,7 +977,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.avgGraph"> Average history</label>
+          <label><input type="checkbox" ng-model="settingsVisible.avgGraph"> Average history</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-averageKmLGraph" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -891,7 +986,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.avgKmLGraph"> Average {{ unitEfficiencyUnit }} history</label>
+          <label><input type="checkbox" ng-model="settingsVisible.avgKmLGraph"> Average {{ unitEfficiencyUnit }} history</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-averageCost" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -900,7 +995,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.avgCost"> Average fuel cost per {{ unitDistanceUnit }}</label>
+          <label><input type="checkbox" ng-model="settingsVisible.avgCost"> Average fuel cost per {{ unitDistanceUnit }}</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-averageCO2" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -909,7 +1004,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.avgCO2"> Average CO₂ emissions</label>
+          <label><input type="checkbox" ng-model="settingsVisible.avgCO2"> Average CO₂ emissions</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-range" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -918,7 +1013,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.range"> Range</label>
+          <label><input type="checkbox" ng-model="settingsVisible.range"> Range</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripDistance" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -927,7 +1022,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripDistance"> Trip distance</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripDistance"> Trip distance</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripFuelUsed" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -936,7 +1031,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripFuelUsed"> Trip fuel used</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripFuelUsed"> Trip fuel used</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripTotalCost" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -945,7 +1040,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripTotalCost"> Trip total fuel cost</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripTotalCost"> Trip total fuel cost</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripTotalCO2" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -954,7 +1049,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripTotalCO2"> Trip total CO₂ emissions</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripTotalCO2"> Trip total CO₂ emissions</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripTotalNOx" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -963,7 +1058,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripTotalNOx"> Trip total NOₓ emissions</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripTotalNOx"> Trip total NOₓ emissions</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripAvgConsumption" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -972,8 +1067,8 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripAvgL100km"> Trip average {{ unitConsumptionUnit }}</label><br>
-          <label><input type="checkbox" ng-model="visible.tripAvgKmL"> Trip average {{ unitEfficiencyUnit }}</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripAvgL100km"> Trip average {{ unitConsumptionUnit }}</label><br>
+          <label><input type="checkbox" ng-model="settingsVisible.tripAvgKmL"> Trip average {{ unitEfficiencyUnit }}</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripGraph" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -982,7 +1077,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripGraph"> Trip average history</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripGraph"> Trip average history</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripKmLGraph" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -991,7 +1086,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripKmLGraph"> Trip average {{ unitEfficiencyUnit }} history</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripKmLGraph"> Trip average {{ unitEfficiencyUnit }} history</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripRange" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -1000,7 +1095,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripRange"> Trip range</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripRange"> Trip range</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripAvgCost" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -1009,7 +1104,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripAvgCost"> Trip average fuel cost per {{ unitDistanceUnit }}</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripAvgCost"> Trip average fuel cost per {{ unitDistanceUnit }}</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripAvgCO2" style="display:flex; align-items:center; margin-bottom:4px;">
@@ -1018,7 +1113,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripAvgCO2"> Trip average CO₂ emissions</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripAvgCO2"> Trip average CO₂ emissions</label>
         </div>
       </div>
       <div class="setting-item" data-row="row-tripReset" style="display:flex; align-items:center;">
@@ -1027,7 +1122,7 @@
         <span class="material-icons move-down" ng-click="moveRow($event,1)"
               ng-attr-style="{{ 'cursor:pointer; font-size:16px; margin-right:6px;' + (useCustomStyles ? ' color:#aeeaff;' : '') }}">expand_more</span>
         <div>
-          <label><input type="checkbox" ng-model="visible.tripReset"> Trip reset</label>
+          <label><input type="checkbox" ng-model="settingsVisible.tripReset"> Trip reset</label>
         </div>
       </div>
     </div><br>

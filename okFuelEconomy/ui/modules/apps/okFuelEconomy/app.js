@@ -702,6 +702,67 @@ function meetsEuCo2Limit(gPerKm) {
   return Number.isFinite(gPerKm) && gPerKm <= 120;
 }
 
+function calculateFuelGaugeState(current, capacity, acceleration, timeMs) {
+  var available =
+    Number.isFinite(current) && Number.isFinite(capacity) && capacity > 0;
+  var ratio = available
+    ? Math.max(0, Math.min(1, current / capacity))
+    : 0;
+  var percent = Math.round(ratio * 100);
+  var safeAcceleration = Number.isFinite(acceleration)
+    ? Math.max(-8, Math.min(8, acceleration))
+    : 0;
+  var tilt = Math.max(-3.2, Math.min(3.2, safeAcceleration * 0.55));
+  var waveAmplitude = Math.min(1.2, Math.abs(safeAcceleration) * 0.12);
+  var phase = Number.isFinite(timeMs) ? timeMs / 430 : 0;
+
+  function clampY(value) {
+    return Math.max(9, Math.min(30, value));
+  }
+
+  function yAt(x) {
+    var wave =
+      Math.sin(phase + x * 0.13) * waveAmplitude +
+      Math.sin(phase * 0.66 + x * 0.07) * waveAmplitude * 0.35;
+    return clampY(30 - ratio * 18 + tilt * ((x - 50) / 37) + wave);
+  }
+
+  function formatPoint(value) {
+    return value.toFixed(2);
+  }
+
+  var y13 = yAt(13);
+  var y31 = yAt(31.5);
+  var y50 = yAt(50);
+  var y68 = yAt(68.5);
+  var y87 = yAt(87);
+  var surfacePath =
+    'M 13 ' + formatPoint(y13) +
+    ' Q 31.5 ' + formatPoint(y31) + ' 50 ' + formatPoint(y50) +
+    ' Q 68.5 ' + formatPoint(y68) + ' 87 ' + formatPoint(y87);
+
+  return {
+    available: available,
+    ratio: ratio,
+    percent: percent,
+    percentText: available ? percent + '%' : '--',
+    batteryWidth: Math.round(ratio * 68 * 100) / 100,
+    levelClass: !available
+      ? 'unknown'
+      : percent <= 12
+      ? 'critical'
+      : percent <= 30
+      ? 'low'
+      : 'normal',
+    liquidPath:
+      'M 13 31 L 13 ' + formatPoint(y13) +
+      ' Q 31.5 ' + formatPoint(y31) + ' 50 ' + formatPoint(y50) +
+      ' Q 68.5 ' + formatPoint(y68) + ' 87 ' + formatPoint(y87) +
+      ' L 87 31 Z',
+    surfacePath: surfacePath
+  };
+}
+
 function formatFuelTypeLabel(fuelType) {
   if (typeof fuelType === 'string') {
     var lower = fuelType.toLowerCase();
@@ -779,6 +840,7 @@ if (typeof module !== 'undefined') {
     formatCO2,
     classifyCO2,
     meetsEuCo2Limit,
+    calculateFuelGaugeState,
     resolveUnitModeForFuelType,
     resolveFuelType,
     formatFuelTypeLabel,
@@ -1278,84 +1340,158 @@ angular.module('beamng.apps')
       var PREFERRED_UNIT_KEY = 'okFuelEconomyPreferredUnit';
       var ROW_ORDER_KEY = 'okFeRowOrder';
       var MINIMIZED_KEY = 'okFuelEconomyMinimized';
+      var DISPLAY_MODE_KEY = 'okFuelEconomyDisplayMode';
+      var LAST_EXPANDED_MODE_KEY = 'okFuelEconomyLastExpandedMode';
+      var COMPACT_SETTINGS_KEY = 'okFuelEconomyCompactVisible';
       var rowOrder = [];
       var defaultRowOrder = [];
       var rowAnchorMap = {};
       var rowObserver = null;
       var applyingRowOrder = false;
+      var fullVisible = null;
+      var compactVisible = null;
       var minimizeStateCache =
         typeof window !== 'undefined' && window
           ? window.__okFuelEconomyMinimizeState ||
             (window.__okFuelEconomyMinimizeState = {})
           : null;
-      var storedMinimized = false;
+      var storedDisplayMode = 'full';
+      var lastExpandedMode = 'full';
 
-      function readStoredMinimized() {
-        var raw = null;
+      function isExpandedDisplayMode(mode) {
+        return mode === 'full' || mode === 'compact';
+      }
+
+      function normalizeDisplayMode(mode) {
+        return mode === 'compact' || mode === 'minimized' ? mode : 'full';
+      }
+
+      function readStoredDisplayMode() {
+        var rawMode = null;
+        var legacyMinimized = null;
         try {
-          raw = localStorage.getItem(MINIMIZED_KEY);
+          rawMode = localStorage.getItem(DISPLAY_MODE_KEY);
         } catch (e) {
-          raw = null;
+          rawMode = null;
         }
-        if (raw === 'true') return true;
-        if (raw === 'false') return false;
+        if (
+          rawMode === 'full' ||
+          rawMode === 'compact' ||
+          rawMode === 'minimized'
+        ) {
+          return rawMode;
+        }
+        if (
+          minimizeStateCache &&
+          (minimizeStateCache.displayMode === 'full' ||
+            minimizeStateCache.displayMode === 'compact' ||
+            minimizeStateCache.displayMode === 'minimized')
+        ) {
+          return minimizeStateCache.displayMode;
+        }
+        try {
+          legacyMinimized = localStorage.getItem(MINIMIZED_KEY);
+        } catch (e) {
+          legacyMinimized = null;
+        }
+        if (legacyMinimized === 'true') return 'minimized';
+        if (legacyMinimized === 'false') return 'full';
         if (
           minimizeStateCache &&
           typeof minimizeStateCache.minimized === 'boolean'
         ) {
-          return minimizeStateCache.minimized;
+          return minimizeStateCache.minimized ? 'minimized' : 'full';
         }
-        return storedMinimized;
+        return 'full';
       }
 
-      function applyMinimizedState(minimized, options) {
-        var normalized = !!minimized;
-        if ($scope.isMinimized !== normalized) {
-          var apply = function () {
-            $scope.isMinimized = normalized;
-          };
-          if (typeof $scope.$evalAsync === 'function') {
-            try {
-              $scope.$evalAsync(apply);
-            } catch (e) {
-              apply();
-            }
-          } else {
-            apply();
+      function readStoredLastExpandedMode(displayMode) {
+        var rawMode = null;
+        try {
+          rawMode = localStorage.getItem(LAST_EXPANDED_MODE_KEY);
+        } catch (e) {
+          rawMode = null;
+        }
+        if (isExpandedDisplayMode(rawMode)) return rawMode;
+        if (minimizeStateCache && typeof minimizeStateCache === 'object') {
+          if (isExpandedDisplayMode(minimizeStateCache.lastExpandedMode)) {
+            return minimizeStateCache.lastExpandedMode;
           }
         }
-        storedMinimized = normalized;
+        return displayMode === 'compact' ? 'compact' : 'full';
+      }
+
+      function syncActiveVisibilityProfile() {
+        if (!fullVisible || !compactVisible) return;
+        var activeMode =
+          $scope.displayMode === 'minimized'
+            ? lastExpandedMode
+            : $scope.displayMode;
+        $scope.visible = activeMode === 'compact' ? compactVisible : fullVisible;
+      }
+
+      function applyDisplayMode(mode, options) {
+        var normalized = normalizeDisplayMode(mode);
+        if (normalized !== 'minimized') lastExpandedMode = normalized;
+        storedDisplayMode = normalized;
+
+        var apply = function () {
+          $scope.displayMode = normalized;
+          $scope.isMinimized = normalized === 'minimized';
+          $scope.isCompact = normalized === 'compact';
+          syncActiveVisibilityProfile();
+        };
+        if (typeof $scope.$evalAsync === 'function') {
+          try {
+            $scope.$evalAsync(apply);
+          } catch (e) {
+            apply();
+          }
+        } else {
+          apply();
+        }
+
         if (minimizeStateCache && typeof minimizeStateCache === 'object') {
-          minimizeStateCache.minimized = normalized;
+          minimizeStateCache.displayMode = normalized;
+          minimizeStateCache.lastExpandedMode = lastExpandedMode;
+          minimizeStateCache.minimized = normalized === 'minimized';
         }
         if (!options || options.persist !== false) {
           try {
-            localStorage.setItem(
-              MINIMIZED_KEY,
-              normalized ? 'true' : 'false'
-            );
+            localStorage.setItem(DISPLAY_MODE_KEY, normalized);
+            localStorage.setItem(LAST_EXPANDED_MODE_KEY, lastExpandedMode);
+            localStorage.setItem(MINIMIZED_KEY, normalized === 'minimized' ? 'true' : 'false');
           } catch (e) {
             /* ignore */
           }
         }
       }
 
-      function syncMinimizedFromPreference() {
-        var pref = readStoredMinimized();
-        if (pref !== storedMinimized || $scope.isMinimized !== pref) {
-          applyMinimizedState(pref, { persist: false });
+      function syncDisplayModeFromPreference() {
+        var pref = readStoredDisplayMode();
+        var preferredLastExpandedMode = readStoredLastExpandedMode(pref);
+        if (
+          pref !== storedDisplayMode ||
+          $scope.displayMode !== pref ||
+          $scope.isMinimized !== (pref === 'minimized') ||
+          $scope.isCompact !== (pref === 'compact') ||
+          lastExpandedMode !== preferredLastExpandedMode
+        ) {
+          lastExpandedMode = preferredLastExpandedMode;
+          applyDisplayMode(pref, { persist: false });
         }
       }
 
-      storedMinimized = readStoredMinimized();
-      if (
-        minimizeStateCache &&
-        typeof minimizeStateCache === 'object' &&
-        typeof minimizeStateCache.minimized !== 'boolean'
-      ) {
-        minimizeStateCache.minimized = storedMinimized;
+      storedDisplayMode = readStoredDisplayMode();
+      lastExpandedMode = readStoredLastExpandedMode(storedDisplayMode);
+      $scope.displayMode = storedDisplayMode;
+      $scope.isMinimized = storedDisplayMode === 'minimized';
+      $scope.isCompact = storedDisplayMode === 'compact';
+      if (minimizeStateCache && typeof minimizeStateCache === 'object') {
+        minimizeStateCache.displayMode = storedDisplayMode;
+        minimizeStateCache.lastExpandedMode = lastExpandedMode;
+        minimizeStateCache.minimized = $scope.isMinimized;
       }
-      $scope.isMinimized = storedMinimized;
       try {
         var storedRowOrder = JSON.parse(localStorage.getItem(ROW_ORDER_KEY));
         if (Array.isArray(storedRowOrder)) rowOrder = storedRowOrder.slice();
@@ -1590,15 +1726,21 @@ angular.module('beamng.apps')
         $scope.useCustomStyles = !$scope.useCustomStyles;
         try { localStorage.setItem(STYLE_KEY, $scope.useCustomStyles ? "true" : "false"); } catch (e) {}
       };
+      $scope.toggleCompactMode = function ($event) {
+        if ($event && typeof $event.stopPropagation === 'function') {
+          $event.stopPropagation();
+        }
+        applyDisplayMode($scope.displayMode === 'compact' ? 'full' : 'compact');
+      };
       $scope.minimize = function ($event) {
         if ($event && typeof $event.stopPropagation === 'function') {
           $event.stopPropagation();
         }
-        applyMinimizedState(true);
+        applyDisplayMode('minimized');
         $scope.settingsOpen = false;
       };
       $scope.restoreFromMinimize = function () {
-        applyMinimizedState(false);
+        applyDisplayMode(lastExpandedMode);
       };
       if (
         (typeof document !== 'undefined' &&
@@ -1606,30 +1748,30 @@ angular.module('beamng.apps')
         (typeof window !== 'undefined' &&
           typeof window.addEventListener === 'function')
       ) {
-        var minimizeSyncHandler = function () {
-          syncMinimizedFromPreference();
+        var displayModeSyncHandler = function () {
+          syncDisplayModeFromPreference();
         };
         if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-          document.addEventListener('visibilitychange', minimizeSyncHandler);
+          document.addEventListener('visibilitychange', displayModeSyncHandler);
         }
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-          window.addEventListener('pageshow', minimizeSyncHandler);
-          window.addEventListener('focus', minimizeSyncHandler);
+          window.addEventListener('pageshow', displayModeSyncHandler);
+          window.addEventListener('focus', displayModeSyncHandler);
         }
         removeMinimizeListeners = function () {
           if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-            document.removeEventListener('visibilitychange', minimizeSyncHandler);
+            document.removeEventListener('visibilitychange', displayModeSyncHandler);
           }
           if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-            window.removeEventListener('pageshow', minimizeSyncHandler);
-            window.removeEventListener('focus', minimizeSyncHandler);
+            window.removeEventListener('pageshow', displayModeSyncHandler);
+            window.removeEventListener('focus', displayModeSyncHandler);
           }
         };
       }
       if (typeof $timeout === 'function') {
-        $timeout(syncMinimizedFromPreference, 0);
+        $timeout(syncDisplayModeFromPreference, 0);
       } else {
-        syncMinimizedFromPreference();
+        syncDisplayModeFromPreference();
       }
       $scope.settingsOpen = false;
       $scope.openFuelPriceEditor = function ($event) {
@@ -1839,6 +1981,7 @@ angular.module('beamng.apps')
         fuelUsed: true,
         fuelLeft: true,
         fuelCap: true,
+        fuelGauge: false,
         fuelType: true,
         costPrice: false,
         totalCost: false,
@@ -1915,9 +2058,55 @@ angular.module('beamng.apps')
         }
       } catch (e) { /* ignore */ }
 
+      fullVisible = $scope.visible;
+      compactVisible = {};
+      Object.keys(fullVisible).forEach(function (key) {
+        compactVisible[key] = false;
+      });
+      Object.assign(compactVisible, {
+        heading: true,
+        fuelLeft: true,
+        fuelGauge: true,
+        avgL100km: true,
+        avgKmL: true,
+        range: true
+      });
+      try {
+        var savedCompactVisible = JSON.parse(
+          localStorage.getItem(COMPACT_SETTINGS_KEY)
+        );
+        if (savedCompactVisible && typeof savedCompactVisible === 'object') {
+          Object.keys(compactVisible).forEach(function (key) {
+            if (typeof savedCompactVisible[key] === 'boolean') {
+              compactVisible[key] = savedCompactVisible[key];
+            }
+          });
+        }
+      } catch (e) { /* ignore */ }
+
+      $scope.compactVisible = compactVisible;
+      $scope.settingsVisibilityProfile =
+        ($scope.displayMode === 'minimized' ? lastExpandedMode : $scope.displayMode) ===
+          'compact'
+          ? 'compact'
+          : 'full';
+      $scope.settingsVisible =
+        $scope.settingsVisibilityProfile === 'compact'
+          ? compactVisible
+          : fullVisible;
+      $scope.setVisibilityProfile = function (profile) {
+        $scope.settingsVisibilityProfile = profile === 'compact' ? 'compact' : 'full';
+        $scope.settingsVisible =
+          $scope.settingsVisibilityProfile === 'compact'
+            ? compactVisible
+            : fullVisible;
+      };
+      $scope.webEndpointEnabled = !!fullVisible.webEndpoint;
+      syncActiveVisibilityProfile();
+
       $scope.webEndpointRunning = false;
       $scope.webEndpointPort = 23512;
-      if ($scope.visible.webEndpoint && bngApi && typeof bngApi.engineLua === 'function') {
+      if ($scope.webEndpointEnabled && bngApi && typeof bngApi.engineLua === 'function') {
         bngApi.engineLua('extensions.load("okWebServer")');
         bngApi.engineLua('extensions.okWebServer.start()', function (portInit) {
           if (portInit) {
@@ -1933,22 +2122,24 @@ angular.module('beamng.apps')
       }
 
       $scope.saveSettings = function () {
+        fullVisible.webEndpoint = !!$scope.webEndpointEnabled;
         try {
-          localStorage.setItem(SETTINGS_KEY, JSON.stringify($scope.visible));
-            localStorage.setItem(UNIT_MODE_KEY, $scope.unitMode);
-            if (
-              $scope.unitMode === 'imperial' ||
-              $scope.unitMode === 'metric'
-            ) {
-              localStorage.setItem(PREFERRED_UNIT_KEY, $scope.unitMode);
-            }
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(fullVisible));
+          localStorage.setItem(COMPACT_SETTINGS_KEY, JSON.stringify(compactVisible));
+          localStorage.setItem(UNIT_MODE_KEY, $scope.unitMode);
+          if (
+            $scope.unitMode === 'imperial' ||
+            $scope.unitMode === 'metric'
+          ) {
+            localStorage.setItem(PREFERRED_UNIT_KEY, $scope.unitMode);
+          }
         } catch (e) { /* ignore */ }
 
         avgConsumptionAlgorithm =
           $scope.avgConsumptionAlgorithm === 'direct' ? 'direct' : 'optimized';
         saveAvgConsumptionAlgorithm(avgConsumptionAlgorithm);
 
-        if ($scope.visible.webEndpoint) {
+        if ($scope.webEndpointEnabled) {
           if (bngApi && typeof bngApi.engineLua === 'function') {
             bngApi.engineLua('extensions.load("okWebServer")');
             bngApi.engineLua('extensions.okWebServer.start()', function (port) {
@@ -2003,6 +2194,21 @@ angular.module('beamng.apps')
       $scope.avgL100km = ''; // avg consumption L/100km
       $scope.avgKmL = ''; // avg consumption km/L
       $scope.data4 = ''; // range
+      $scope.fuelGaugeAvailable = false;
+      $scope.fuelGaugeIsElectric = false;
+      $scope.fuelGaugePercent = 0;
+      $scope.fuelGaugePercentText = '--';
+      $scope.fuelGaugeBatteryWidth = 0;
+      $scope.fuelGaugeLevelClass = 'unknown';
+      $scope.fuelGaugeLiquidPath = '';
+      $scope.fuelGaugeSurfacePath = '';
+      var fuelGaugeInstanceId =
+        $scope.$id != null ? String($scope.$id) : String(Math.floor(Math.random() * 1000000000));
+      fuelGaugeInstanceId = fuelGaugeInstanceId.replace(/[^a-zA-Z0-9_-]/g, '');
+      $scope.fuelGaugeLiquidGradientId = 'okFeFuelLiquid' + fuelGaugeInstanceId;
+      $scope.fuelGaugeBatteryGradientId = 'okFeFuelBattery' + fuelGaugeInstanceId;
+      $scope.fuelGaugePrimaryColor = '#25c6d9';
+      $scope.fuelGaugeSecondaryColor = '#68f0d3';
       $scope.instantLph = '';
       $scope.instantL100km = '';
       $scope.instantKmL = '';
@@ -2034,6 +2240,8 @@ angular.module('beamng.apps')
       var lastTime_ms = performance.now();
       var startFuel_l = null;
       var previousFuel_l = null;
+      var previousFuelGaugeSpeed = null;
+      var fuelGaugeAcceleration = 0;
       var tripFuelUsedLiquid_l = 0;
       var tripFuelUsedElectric_l = 0;
       var tripCostLiquid = 0;
@@ -2053,6 +2261,62 @@ angular.module('beamng.apps')
         var lastCapacity_l = null;
       var lastInstantUpdate_ms = 0;
       var INSTANT_UPDATE_INTERVAL = 250;
+
+      function resetFuelGaugeMotion() {
+        previousFuelGaugeSpeed = null;
+        fuelGaugeAcceleration = 0;
+      }
+
+      function updateFuelGauge(current, capacity, mode, speed, dt, nowMs) {
+        if (Number.isFinite(speed)) {
+          if (
+            Number.isFinite(previousFuelGaugeSpeed) &&
+            Number.isFinite(dt) &&
+            dt > 0.03
+          ) {
+            var acceleration = (speed - previousFuelGaugeSpeed) / dt;
+            acceleration = Math.max(-8, Math.min(8, acceleration));
+            fuelGaugeAcceleration =
+              fuelGaugeAcceleration * 0.68 + acceleration * 0.32;
+          } else {
+            fuelGaugeAcceleration *= 0.55;
+          }
+          previousFuelGaugeSpeed = speed;
+        } else {
+          fuelGaugeAcceleration *= 0.55;
+        }
+
+        var state = calculateFuelGaugeState(
+          current,
+          capacity,
+          fuelGaugeAcceleration,
+          nowMs
+        );
+        var fuelTypeKey =
+          typeof lastFuelType === 'string' ? lastFuelType.toLowerCase() : '';
+        $scope.fuelGaugeAvailable = state.available;
+        $scope.fuelGaugeIsElectric = fuelTypeKey
+          ? fuelTypeKey.indexOf('electric') !== -1
+          : mode === 'electric';
+        $scope.fuelGaugePercent = state.percent;
+        $scope.fuelGaugePercentText = state.percentText;
+        $scope.fuelGaugeBatteryWidth = state.batteryWidth;
+        $scope.fuelGaugeLevelClass = state.levelClass;
+        $scope.fuelGaugeLiquidPath = state.liquidPath;
+        $scope.fuelGaugeSurfacePath = state.surfacePath;
+        $scope.fuelGaugePrimaryColor =
+          state.levelClass === 'critical'
+            ? '#ff526d'
+            : state.levelClass === 'low'
+            ? '#ffb454'
+            : '#25c6d9';
+        $scope.fuelGaugeSecondaryColor =
+          state.levelClass === 'critical'
+            ? '#ff9a8b'
+            : state.levelClass === 'low'
+            ? '#ffe08a'
+            : '#68f0d3';
+      }
 
       $scope.vehicleNameStr = "";
 
@@ -2474,6 +2738,7 @@ angular.module('beamng.apps')
 
       $scope.$on('VehicleFocusChanged', function () {
         $log.debug('<ok-fuel-economy> vehicle changed -> reset trip');
+        resetFuelGaugeMotion();
         resetVehicleOutputs(getActiveUnitMode());
         manualUnit = false;
         lastFuelType = '';
@@ -2517,12 +2782,18 @@ angular.module('beamng.apps')
             tripTotalNOx: extractValueUnit($scope.tripTotalNOx),
             tripDistance: extractValueUnit($scope.data8),
             tripRange: extractValueUnit($scope.data9),
+            fuelGaugePercent: $scope.fuelGaugeAvailable
+              ? $scope.fuelGaugePercent
+              : null,
+            fuelGaugeType: $scope.fuelGaugeIsElectric ? 'electric' : 'liquid',
             vehicleName: $scope.vehicleNameStr,
             fuelType: $scope.fuelType,
             gameStatus: $scope.gamePaused ? 'paused' : 'running',
             gameIsPaused: $scope.gamePaused ? 1 : 0,
             settings: {
-              visible: $scope.visible,
+              visible: fullVisible,
+              compactVisible: compactVisible,
+              displayMode: $scope.displayMode,
               rowOrder: mergedOrder.length ? mergedOrder : null,
               useCustomStyles: $scope.useCustomStyles,
               unitMode: $scope.unitMode
@@ -2569,6 +2840,14 @@ angular.module('beamng.apps')
             var res = simulateFood(speed_mps, dt, foodFuel_kcal, now_ms / 1000);
             foodFuel_kcal = res.remaining;
             var mode = 'food';
+            updateFuelGauge(
+              foodFuel_kcal,
+              FOOD_CAPACITY_KCAL,
+              mode,
+              speed_mps,
+              dt,
+              now_ms
+            );
             var labels = getUnitLabels(mode);
             var price = $scope.liquidFuelPriceValue || 0;
             updateCostPrice(labels, price);
@@ -2678,6 +2957,24 @@ angular.module('beamng.apps')
             resetVehicleOutputs(getActiveUnitMode());
           }
           engineWasRunning = engineRunning;
+          if (Number.isFinite(currentFuel_l) && Number.isFinite(capacity_l)) {
+            var gaugeFuelLevel = currentFuel_l;
+            if (
+              gaugeFuelLevel <= 0 &&
+              Number.isFinite(previousFuel_l) &&
+              previousFuel_l > 0.1
+            ) {
+              gaugeFuelLevel = previousFuel_l;
+            }
+            updateFuelGauge(
+              gaugeFuelLevel,
+              capacity_l,
+              getActiveUnitMode(),
+              speed_mps,
+              dt,
+              now_ms
+            );
+          }
           if (!engineRunning && rpmTacho < MIN_RPM_RUNNING) {
             resetVehicleOutputs(getActiveUnitMode());
             idleFuelFlow_lps = 0;

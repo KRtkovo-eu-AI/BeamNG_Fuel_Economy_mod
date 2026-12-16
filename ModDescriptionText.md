@@ -11,6 +11,7 @@ This mod adds a custom UI app for BeamNG.drive that lets you monitor fuel consum
 
 - **Distance Tracking** – Calculates traveled distance using both in-game ECU data and custom logic.  
 - **Fuel Metrics** – Shows consumed fuel, remaining fuel, and total tank capacity.  
+- **Animated Fuel Gauge** – Optional liquid-tank animation that sloshes while driving, or a horizontal animated battery for electric vehicles.
 - **Consumption Rates** – Displays both instantaneous and average fuel consumption.  
 - **Configurable Units** – Choose your preferred units (MPG, km/L, L/100 km, kWh, etc.).  
 - **Range Estimation** – Predicts driving range based on both current and long-term consumption.  
@@ -21,7 +22,8 @@ This mod adds a custom UI app for BeamNG.drive that lets you monitor fuel consum
 - **Fuel Cost Calculator** – Optional feature that calculates:  
   - Average and trip average cost per distance  
   - Total fuel cost and trip total fuel cost  
-- **Customizable UI** – Show or hide headings and individual data points through an in-app settings dialog that remembers your choices.  
+- **Customizable UI** – Switch between full, compact and minimized widget modes. Full and compact modes have independent visibility profiles, and the compact profile can show any available data point.
+- **Visibility Settings** – Show or hide headings and individual data points through an in-app settings dialog that remembers your choices.
 - **Theming Options** – Switch between the default BeamNG style and a vibrant neon-themed look.  
 - **Emissions Tracking** – Monitors CO₂ and NOₓ emissions, with trip totals, averages, and EU compliance grading.  
 - **Multiple Fuel Types** – Supports gasoline, diesel, hydrogen, etc. with dedicated consumption and cost metrics.  
